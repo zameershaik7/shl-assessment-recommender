@@ -31,7 +31,18 @@ app = FastAPI(
 )
 
 # Create a single global recommender instance
-recommender = AssessmentRecommender()
+from functools import lru_cache
+
+# ...
+
+@lru_cache(maxsize=1)
+def get_recommender() -> AssessmentRecommender:
+    """
+    Lazily create a single AssessmentRecommender instance on first use.
+    This avoids loading the model during process startup.
+    """
+    return AssessmentRecommender()
+
 
 
 # ---------- Endpoints ----------
@@ -46,21 +57,21 @@ def health():
 
 @app.post("/recommend", response_model=RecommendResponse)
 def recommend(req: RecommendRequest):
-    # Basic guard
     q = (req.query or "").strip()
     if not q:
         return RecommendResponse(query=req.query, recommendations=[])
 
-    recs = recommender.recommend(q, top_k=10)
+    # Get (or create) the recommender lazily
+    rec = get_recommender()
+    recs = rec.recommend(q, top_k=10)
 
     items = []
     for r in recs:
         name = r.get("name")
         url = r.get("url")
-        score = float(r.get("score", 0.0) or 0.0)  # handle None
+        score = float(r.get("score", 0.0) or 0.0)
 
-        # Convert NaN URLs to None
-        if isinstance(url, float):  # e.g., nan
+        if isinstance(url, float):
             url = None
 
         items.append(
@@ -72,3 +83,4 @@ def recommend(req: RecommendRequest):
         )
 
     return RecommendResponse(query=req.query, recommendations=items)
+
